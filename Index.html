@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Rumusan Skor SKPM - SKSJ</title>
+  <link rel="icon" type="image/png" href="logo-sk-seri-jaya.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- Header -->
+  <header class="bg-indigo-900 text-white shadow-md">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <img src="logo-sk-seri-jaya.png" alt="Logo SK Seri Jaya" class="h-14 w-14 md:h-16 md:w-16 object-contain shrink-0 drop-shadow" />
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-xl md:text-2xl font-bold">Dashboard Rumusan Skor SKPM</h1>
+            <span id="yearBadge" class="hidden px-2.5 py-0.5 rounded-md text-sm font-bold bg-yellow-400 text-indigo-950 shadow-sm"></span>
+            <span id="liveBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/20 text-amber-200 border border-amber-400/30">
+              <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              Menyambung...
+            </span>
+          </div>
+          <p class="text-indigo-200 text-sm">SK Seri Jaya • Kemaskini Terakhir: <span id="lastUpdatedText">-</span></p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="inline-flex items-center gap-2 text-sm font-medium text-indigo-100">
+          Tahun Data:
+          <select id="yearSelect" class="bg-white text-indigo-950 font-bold text-sm rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-yellow-400" disabled>
+            <option>-</option>
+          </select>
+        </label>
+
+        <input id="fileInput" type="file" accept=".xlsx,.xls,.csv,.json" class="hidden" />
+        <label for="fileInput" class="cursor-pointer inline-flex items-center gap-1.5 bg-sky-500 hover:bg-sky-400 text-white text-sm font-semibold px-3.5 py-2 rounded-lg transition shadow-sm">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5-5m0 0l5 5m-5-5v12" />
+          </svg>
+          Muat Naik Fail (.xlsx / .csv / .json)
+        </label>
+
+        <button id="exportBtn" class="bg-indigo-700 hover:bg-indigo-600 text-white text-sm font-medium px-3.5 py-2 rounded-lg transition border border-indigo-500">
+          Eksport JSON
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- Empty DB Alert -->
+    <div id="emptyBanner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h2 class="font-semibold">Tiada data ditemui</h2>
+        <p class="text-sm text-amber-800">Klik butang <strong>Muat Naik Fail (.xlsx / .csv / .json)</strong> di atas untuk memuat naik fail rumusan skor anda.</p>
+      </div>
+    </div>
+
+    <!-- Tab / Kad Standard Berwarna -->
+    <section class="space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Pilih Tab Standard</span>
+        <button id="showAllTabsBtn" class="text-xs font-medium text-indigo-700 hover:underline hidden">Papar Semua Standard</button>
+      </div>
+      <div id="kpiGrid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3"></div>
+    </section>
+
+    <!-- Charts Section -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+        <h2 class="text-base font-semibold text-slate-800 mb-1">Peratus Skor Mengikut Standard (%)</h2>
+        <p class="text-xs text-slate-500 mb-4">Warna bar mengikut tema warna setiap Standard</p>
+        <div class="h-72">
+          <canvas id="standardsChart"></canvas>
+        </div>
+      </div>
+
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between mb-1">
+          <h2 class="text-base font-semibold text-slate-800">Pecahan Skor Item</h2>
+          <span id="itemChartSubtitle" class="text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">Semua Standard</span>
+        </div>
+        <p class="text-xs text-slate-500 mb-4">Memaparkan item mengikut penapisan semasa (maksimum 15 item terendah)</p>
+        <div class="h-72">
+          <canvas id="itemsChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Filter & Search Controls -->
+    <section class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+      <div class="flex flex-col sm:flex-row gap-3 flex-1">
+        <select id="standardFilter" class="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="ALL">Semua Standard (1 - 5)</option>
+        </select>
+
+        <select id="scoreFilter" class="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="ALL">Semua Tahap Skor</option>
+          <option value="BELOW_90">Skor &lt; 90% (Perlu Perhatian)</option>
+          <option value="90_TO_99">Skor 90% – 99.99%</option>
+          <option value="100">Skor = 100%</option>
+        </select>
+
+        <input
+          id="searchInput"
+          type="text"
+          placeholder="Cari kod item atau pernyataan (cth: PdP, 3.1.2, murid)..."
+          class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+      </div>
+
+      <div class="text-sm text-slate-600 font-medium">
+        Paparan: <span id="itemCount" class="text-indigo-700 font-bold">0</span> item
+      </div>
+    </section>
+
+    <!-- Standard Peratus Skor (paparan sahaja) -->
+    <section id="standardPercentEditor" class="hidden border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h3 id="selectedStdTitle" class="font-semibold text-slate-900"></h3>
+        <p class="text-xs text-slate-600">Nota: Standard 1–4 menggunakan wajaran rasmi SKPM untuk Peratus Skor; Standard 5 adalah hasil tambah item (5.1 – 5.4.2).</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-sm font-medium text-slate-800">Peratus Skor:</span>
+        <span id="stdPercentValue" class="text-xl font-bold text-slate-900"></span>
+      </div>
+    </section>
+
+    <!-- Data Table (paparan sahaja) -->
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-100 border-b border-slate-200 text-xs uppercase text-slate-600">
+              <th class="py-3 px-4 w-32">Standard</th>
+              <th class="py-3 px-4 w-24">No. Item</th>
+              <th class="py-3 px-4">Aspek &amp; Pernyataan</th>
+              <th class="py-3 px-4 w-32 text-right">Skor (%)</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-lg shadow-lg z-50"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyByVT6qPGJdFDO5W0__ixrITdEtyPwCz-Q",
+      authDomain: "sksj-2026.firebaseapp.com",
+      databaseURL: "https://sksj-2026-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "sksj-2026",
+      storageBucket: "sksj-2026.firebasestorage.app",
+      messagingSenderId: "917124100005",
+      appId: "1:917124100005:web:ae1bb785ce39f14fa2024c"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    // Data disimpan berasingan mengikut tahun: rumusan_skor/2025, rumusan_skor/2026, ...
+    const ROOT_PATH = "rumusan_skor";
+    let allYearsData = {};
+    let selectedYear = null;
+
+    // Tema warna berbeza untuk setiap Tab Standard
+    const STD_THEMES = {
+      std_1: {
+        hex: "#4f46e5",
+        idle: "bg-indigo-50 hover:bg-indigo-100 text-indigo-950 border-indigo-200 border-t-4 border-t-indigo-600",
+        active: "bg-indigo-600 text-white border-indigo-700 border-t-4 border-t-indigo-900 ring-2 ring-indigo-300",
+        subIdle: "text-indigo-700",
+        badge: "bg-indigo-100 text-indigo-800 border-indigo-200",
+        editor: "bg-indigo-50 border-indigo-300"
+      },
+      std_2: {
+        hex: "#059669",
+        idle: "bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border-emerald-200 border-t-4 border-t-emerald-600",
+        active: "bg-emerald-600 text-white border-emerald-700 border-t-4 border-t-emerald-900 ring-2 ring-emerald-300",
+        subIdle: "text-emerald-700",
+        badge: "bg-emerald-100 text-emerald-800 border-emerald-200",
+        editor: "bg-emerald-50 border-emerald-300"
+      },
+      std_3_1: {
+        hex: "#0284c7",
+        idle: "bg-sky-50 hover:bg-sky-100 text-sky-950 border-sky-200 border-t-4 border-t-sky-600",
+        active: "bg-sky-600 text-white border-sky-700 border-t-4 border-t-sky-900 ring-2 ring-sky-300",
+        subIdle: "text-sky-700",
+        badge: "bg-sky-100 text-sky-800 border-sky-200",
+        editor: "bg-sky-50 border-sky-300"
+      },
+      std_3_2: {
+        hex: "#d97706",
+        idle: "bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-200 border-t-4 border-t-amber-500",
+        active: "bg-amber-600 text-white border-amber-700 border-t-4 border-t-amber-900 ring-2 ring-amber-300",
+        subIdle: "text-amber-700",
+        badge: "bg-amber-100 text-amber-800 border-amber-200",
+        editor: "bg-amber-50 border-amber-300"
+      },
+      std_3_3: {
+        hex: "#9333ea",
+        idle: "bg-purple-50 hover:bg-purple-100 text-purple-950 border-purple-200 border-t-4 border-t-purple-600",
+        active: "bg-purple-600 text-white border-purple-700 border-t-4 border-t-purple-900 ring-2 ring-purple-300",
+        subIdle: "text-purple-700",
+        badge: "bg-purple-100 text-purple-800 border-purple-200",
+        editor: "bg-purple-50 border-purple-300"
+      },
+      std_4: {
+        hex: "#0d9488",
+        idle: "bg-teal-50 hover:bg-teal-100 text-teal-950 border-teal-200 border-t-4 border-t-teal-600",
+        active: "bg-teal-600 text-white border-teal-700 border-t-4 border-t-teal-900 ring-2 ring-teal-300",
+        subIdle: "text-teal-700",
+        badge: "bg-teal-100 text-teal-800 border-teal-200",
+        editor: "bg-teal-50 border-teal-300"
+      },
+      std_5: {
+        hex: "#e11d48",
+        idle: "bg-rose-50 hover:bg-rose-100 text-rose-950 border-rose-200 border-t-4 border-t-rose-600",
+        active: "bg-rose-600 text-white border-rose-700 border-t-4 border-t-rose-900 ring-2 ring-rose-300",
+        subIdle: "text-rose-700",
+        badge: "bg-rose-100 text-rose-800 border-rose-200",
+        editor: "bg-rose-50 border-rose-300"
+      }
+    };
+
+    const FALLBACK_THEME = {
+      hex: "#475569",
+      idle: "bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-300 border-t-4 border-t-slate-600",
+      active: "bg-slate-700 text-white border-slate-800 border-t-4 border-t-slate-950 ring-2 ring-slate-300",
+      subIdle: "text-slate-600",
+      badge: "bg-slate-100 text-slate-800 border-slate-200",
+      editor: "bg-slate-100 border-slate-300"
+    };
+
+    function getStdTheme(stdKey) {
+      return STD_THEMES[stdKey] || FALLBACK_THEME;
+    }
+
+    let currentData = null;
+    let standardsChart = null;
+    let itemsChart = null;
+
+    const liveBadge = document.getElementById("liveBadge");
+    const lastUpdatedText = document.getElementById("lastUpdatedText");
+    const emptyBanner = document.getElementById("emptyBanner");
+    const kpiGrid = document.getElementById("kpiGrid");
+    const showAllTabsBtn = document.getElementById("showAllTabsBtn");
+    const standardFilter = document.getElementById("standardFilter");
+    const scoreFilter = document.getElementById("scoreFilter");
+    const searchInput = document.getElementById("searchInput");
+    const itemCount = document.getElementById("itemCount");
+    const tableBody = document.getElementById("tableBody");
+    const itemChartSubtitle = document.getElementById("itemChartSubtitle");
+    const standardPercentEditor = document.getElementById("standardPercentEditor");
+    const selectedStdTitle = document.getElementById("selectedStdTitle");
+    const stdPercentValue = document.getElementById("stdPercentValue");
+    const fileInput = document.getElementById("fileInput");
+    const yearSelect = document.getElementById("yearSelect");
+    const yearBadge = document.getElementById("yearBadge");
+
+    function showToast(msg, isError = false) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.className = `fixed bottom-5 right-5 text-white text-sm px-4 py-2.5 rounded-lg shadow-lg z-50 ${
+        isError ? "bg-rose-600" : "bg-slate-900"
+      }`;
+      toast.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => toast.classList.add("hidden"), 3500);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function parseSpreadsheetRowsToData(rows) {
+      const parsed = { lastUpdated: new Date().toISOString(), standards: {} };
+      let currentStd = null;
+      let stdOrder = 0;
+      let itemOrder = 0;
+      let currentAspekCode = "";
+      let currentAspekText = "";
+
+      for (const row of rows) {
+        const colA = String(row[0] ?? "").trim();
+        const colB = String(row[1] ?? "").trim();
+        const rawC = row[2];
+
+        if (!colA && !colB) continue;
+
+        if (/^STANDARD\s+/i.test(colA)) {
+          stdOrder += 1;
+          itemOrder = 0;
+          currentAspekCode = "";
+          currentAspekText = "";
+
+          const colonIdx = colA.indexOf(":");
+          const kod = (colonIdx > -1 ? colA.slice(0, colonIdx) : colA).trim();
+          const nama = (colonIdx > -1 ? colA.slice(colonIdx + 1) : colB).trim();
+          const stdKey = "std_" + kod.replace(/^STANDARD\s+/i, "").trim().replace(/\./g, "_");
+
+          currentStd = { order: stdOrder, kod, nama, peratusSkor: 0, items: {} };
+          parsed.standards[stdKey] = currentStd;
+          continue;
+        }
+
+        if (!currentStd) continue;
+
+        const upperA = colA.toUpperCase();
+        if (upperA === "NO. ITEM" || upperA === "RUMUSAN SKOR" || upperA === "JUMLAH") continue;
+
+        if (upperA === "PERATUS SKOR") {
+          const val = Number(String(rawC ?? "0").replace("%", "").trim());
+          currentStd.peratusSkor = Number.isNaN(val) ? 0 : val;
+          continue;
+        }
+
+        const cStr = String(rawC ?? "").replace("%", "").trim();
+        const hasScore = cStr !== "" && !Number.isNaN(Number(cStr));
+
+        if (!hasScore) {
+          currentAspekCode = colA;
+          currentAspekText = `${colA} ${colB}`.trim();
+        } else {
+          itemOrder += 1;
+          const itemKey = colA.replace(/\./g, "_");
+          const isUnderCurrentAspek = currentAspekCode && colA.startsWith(currentAspekCode + ".");
+          const aspekLabel = isUnderCurrentAspek ? currentAspekText : `${colA} ${colB}`.trim();
+
+          currentStd.items[itemKey] = {
+            order: itemOrder,
+            noItem: colA,
+            aspek: aspekLabel,
+            pernyataan: colB,
+            skor: Number(cStr)
+          };
+        }
+      }
+      return parsed;
+    }
+
+    // Cari tahun (cth: 2025) dalam teks — nama fail atau kandungan fail
+    function findYear(text) {
+      const m = String(text ?? "").match(/\b(20\d{2})\b/);
+      return m ? m[1] : "";
+    }
+
+    fileInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+
+      try {
+        let dataToUpload = null;
+        let detectedYear = findYear(file.name);
+
+        if (file.name.toLowerCase().endsWith(".json")) {
+          const text = await file.text();
+          const json = JSON.parse(text);
+          if (!json?.standards) throw new Error("Format JSON tidak sah (tiada medan 'standards').");
+          dataToUpload = { ...json, lastUpdated: new Date().toISOString() };
+          if (json.tahun) detectedYear = String(json.tahun);
+        } else {
+          const buffer = await file.arrayBuffer();
+          const workbook = XLSX.read(buffer, { type: "array" });
+          const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+          dataToUpload = parseSpreadsheetRowsToData(rows);
+          if (Object.keys(dataToUpload.standards).length === 0) {
+            throw new Error("Tiada 'STANDARD ...' ditemui dalam fail tersebut.");
+          }
+          if (!detectedYear) detectedYear = findYear(rows.slice(0, 10).flat().join(" "));
+        }
+
+        const totalStds = Object.keys(dataToUpload.standards).length;
+        const totalItems = Object.values(dataToUpload.standards)
+          .reduce((acc, s) => acc + Object.keys(s.items || {}).length, 0);
+
+        const answer = prompt(
+          `Fail "${file.name}" berjaya dibaca (${totalStds} Standard, ${totalItems} Item).\n\n` +
+          `Data ini untuk TAHUN berapa? (cth: 2025)`,
+          detectedYear || String(new Date().getFullYear())
+        );
+        if (answer === null) return;
+        const year = answer.trim();
+        if (!/^20\d{2}$/.test(year)) throw new Error(`Tahun "${year}" tidak sah. Masukkan 4 digit, cth: 2025.`);
+
+        if (allYearsData[year] && !confirm(`Data tahun ${year} sudah wujud.\n\nTulis ganti data tahun ${year} dengan fail "${file.name}"?`)) {
+          return;
+        }
+
+        dataToUpload.tahun = Number(year);
+        await set(ref(db, `${ROOT_PATH}/${year}`), dataToUpload);
+        selectedYear = year;
+        standardFilter.value = "ALL";
+        showSelectedYear();
+        showToast(`Berjaya! ${totalItems} item disimpan sebagai data TAHUN ${year}.`);
+      } catch (err) {
+        console.error(err);
+        showToast("Ralat fail: " + err.message, true);
+      } finally {
+        fileInput.value = "";
+      }
+    });
+
+    function getSortedStandards() {
+      if (!currentData?.standards) return [];
+      return Object.entries(currentData.standards)
+        .map(([stdKey, std]) => ({ stdKey, ...std }))
+        .sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+    }
+
+    function getScoreBadgeClass(score) {
+      if (score >= 95) return "bg-emerald-100 text-emerald-800 border-emerald-200";
+      if (score >= 90) return "bg-sky-100 text-sky-800 border-sky-200";
+      if (score >= 80) return "bg-amber-100 text-amber-800 border-amber-200";
+      return "bg-rose-100 text-rose-800 border-rose-200";
+    }
+
+    function renderFilterOptions(standards) {
+      const prevValue = standardFilter.value || "ALL";
+      standardFilter.innerHTML = `<option value="ALL">Semua Standard (1 - 5)</option>`;
+      for (const std of standards) {
+        const opt = document.createElement("option");
+        opt.value = std.stdKey;
+        opt.textContent = `${std.kod}: ${std.nama}`;
+        standardFilter.appendChild(opt);
+      }
+      if ([...standardFilter.options].some(o => o.value === prevValue)) {
+        standardFilter.value = prevValue;
+      }
+    }
+
+    function renderKPIs(standards) {
+      const selected = standardFilter.value;
+      showAllTabsBtn.classList.toggle("hidden", selected === "ALL");
+      kpiGrid.innerHTML = "";
+
+      for (const std of standards) {
+        const isSelected = selected === std.stdKey;
+        const theme = getStdTheme(std.stdKey);
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `text-left p-3.5 rounded-xl border transition shadow-sm ${
+          isSelected ? theme.active : theme.idle
+        }`;
+        card.innerHTML = `
+          <div class="text-xs font-bold ${isSelected ? "text-white/90" : theme.subIdle}">${escapeHtml(std.kod)}</div>
+          <div class="text-2xl font-bold mt-1">${Number(std.peratusSkor).toFixed(2)}%</div>
+          <div class="text-[11px] mt-1 line-clamp-2 ${isSelected ? "text-white/85" : "text-slate-600"}">${escapeHtml(std.nama)}</div>
+        `;
+        card.addEventListener("click", () => {
+          standardFilter.value = isSelected ? "ALL" : std.stdKey;
+          renderView();
+        });
+        kpiGrid.appendChild(card);
+      }
+    }
+
+    function renderStandardsChart(standards) {
+      const labels = standards.map(s => s.kod.replace("STANDARD ", "Std "));
+      const values = standards.map(s => Number(s.peratusSkor));
+      const colors = standards.map(s => getStdTheme(s.stdKey).hex);
+
+      if (!standardsChart) {
+        const ctx = document.getElementById("standardsChart").getContext("2d");
+        standardsChart = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [{ label: "Peratus Skor (%)", data: values, backgroundColor: colors, borderRadius: 6 }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true, max: 100 } },
+            plugins: { legend: { display: false } }
+          }
+        });
+      } else {
+        standardsChart.data.labels = labels;
+        standardsChart.data.datasets[0].data = values;
+        standardsChart.data.datasets[0].backgroundColor = colors;
+        standardsChart.update();
+      }
+    }
+
+    function renderItemsChart(filteredItems) {
+      const selectedStd = standardFilter.value;
+      const stdObj = currentData?.standards?.[selectedStd];
+      itemChartSubtitle.textContent = stdObj ? `${stdObj.kod}: ${stdObj.nama}` : "Semua Standard";
+
+      const sample = [...filteredItems]
+        .sort((a, b) => Number(a.skor) - Number(b.skor))
+        .slice(0, 15);
+
+      const labels = sample.map(i => i.noItem);
+      const values = sample.map(i => Number(i.skor));
+      const colors = sample.map(i => getStdTheme(i.stdKey).hex);
+
+      if (!itemsChart) {
+        const ctx = document.getElementById("itemsChart").getContext("2d");
+        itemsChart = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [{ label: "Skor Item (%)", data: values, backgroundColor: colors, borderRadius: 5 }]
+          },
+          options: {
+            indexAxis: "y",
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { x: { beginAtZero: true, max: 100 } },
+            plugins: { legend: { display: false } }
+          }
+        });
+      } else {
+        itemsChart.data.labels = labels;
+        itemsChart.data.datasets[0].data = values;
+        itemsChart.data.datasets[0].backgroundColor = colors;
+        itemsChart.update();
+      }
+    }
+
+    function getFilteredItems(standards) {
+      const stdVal = standardFilter.value;
+      const scoreVal = scoreFilter.value;
+      const query = searchInput.value.trim().toLowerCase();
+
+      const rows = [];
+      for (const std of standards) {
+        if (stdVal !== "ALL" && std.stdKey !== stdVal) continue;
+        const itemsList = Object.entries(std.items || {})
+          .map(([itemKey, item]) => ({ stdKey: std.stdKey, stdKod: std.kod, itemKey, ...item }))
+          .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+
+        for (const item of itemsList) {
+          const s = Number(item.skor);
+          if (scoreVal === "BELOW_90" && s >= 90) continue;
+          if (scoreVal === "90_TO_99" && (s < 90 || s >= 100)) continue;
+          if (scoreVal === "100" && s !== 100) continue;
+
+          if (query) {
+            const hay = `${item.noItem} ${item.aspek} ${item.pernyataan}`.toLowerCase();
+            if (!hay.includes(query)) continue;
+          }
+          rows.push(item);
+        }
+      }
+      return rows;
+    }
+
+    function renderTable(rows) {
+      itemCount.textContent = rows.length;
+      tableBody.innerHTML = "";
+
+      if (rows.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-500">Tiada item sepadan dengan penapisan anda.</td></tr>`;
+        return;
+      }
+
+      for (const row of rows) {
+        const theme = getStdTheme(row.stdKey);
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-50 transition";
+        tr.innerHTML = `
+          <td class="py-3 px-4">
+            <span class="inline-block px-2 py-0.5 rounded-md text-xs font-semibold border ${theme.badge}">
+              ${escapeHtml(row.stdKod)}
+            </span>
+          </td>
+          <td class="py-3 px-4 font-semibold text-slate-800">${escapeHtml(row.noItem)}</td>
+          <td class="py-3 px-4">
+            <div class="text-xs font-semibold text-slate-500">${escapeHtml(row.aspek)}</div>
+            <div class="text-slate-800">${escapeHtml(row.pernyataan)}</div>
+          </td>
+          <td class="py-3 px-4 text-right">
+            <div class="inline-flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold border ${getScoreBadgeClass(Number(row.skor))}">
+                ${Number(row.skor)}%
+              </span>
+            </div>
+          </td>
+        `;
+
+        tableBody.appendChild(tr);
+      }
+    }
+
+    function renderStandardPercentEditor() {
+      const selected = standardFilter.value;
+      if (selected === "ALL" || !currentData?.standards?.[selected]) {
+        standardPercentEditor.classList.add("hidden");
+        return;
+      }
+      const std = currentData.standards[selected];
+      const theme = getStdTheme(selected);
+      standardPercentEditor.className = `border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${theme.editor}`;
+      selectedStdTitle.textContent = `${std.kod}: ${std.nama}`;
+      stdPercentValue.textContent = `${Number(std.peratusSkor).toFixed(2)}%`;
+    }
+
+    function renderView() {
+      const standards = getSortedStandards();
+      renderKPIs(standards);
+      renderStandardsChart(standards);
+      renderStandardPercentEditor();
+      const filtered = getFilteredItems(standards);
+      renderItemsChart(filtered);
+      renderTable(filtered);
+    }
+
+    function getAvailableYears() {
+      return Object.keys(allYearsData)
+        .filter(y => /^\d{4}$/.test(y) && allYearsData[y]?.standards)
+        .sort((a, b) => Number(b) - Number(a)); // terbaru dahulu
+    }
+
+    function renderYearOptions(years) {
+      yearSelect.innerHTML = years.length
+        ? years.map(y => `<option value="${y}">${y}</option>`).join("")
+        : `<option>-</option>`;
+      yearSelect.disabled = years.length === 0;
+      if (selectedYear) yearSelect.value = selectedYear;
+    }
+
+    function showSelectedYear() {
+      const years = getAvailableYears();
+      if (!years.includes(selectedYear)) selectedYear = years[0] ?? null;
+      renderYearOptions(years);
+
+      if (!selectedYear) {
+        currentData = null;
+        yearBadge.classList.add("hidden");
+        emptyBanner.classList.remove("hidden");
+        lastUpdatedText.textContent = "-";
+        kpiGrid.innerHTML = "";
+        tableBody.innerHTML = "";
+        itemCount.textContent = "0";
+        return;
+      }
+
+      emptyBanner.classList.add("hidden");
+      currentData = allYearsData[selectedYear];
+      yearBadge.textContent = `TAHUN ${selectedYear}`;
+      yearBadge.classList.remove("hidden");
+      document.title = `Dashboard Rumusan Skor SKPM ${selectedYear} - SKSJ`;
+      lastUpdatedText.textContent = currentData.lastUpdated
+        ? new Date(currentData.lastUpdated).toLocaleString("ms-MY")
+        : "-";
+
+      const standards = getSortedStandards();
+      renderFilterOptions(standards);
+      renderView();
+    }
+
+    yearSelect.addEventListener("change", () => {
+      selectedYear = yearSelect.value;
+      standardFilter.value = "ALL";
+      showSelectedYear();
+    });
+
+    onValue(ref(db, ROOT_PATH), (snapshot) => {
+      liveBadge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-200 border border-emerald-400/30";
+      liveBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Live Sync Aktif`;
+
+      allYearsData = snapshot.exists() ? snapshot.val() : {};
+      showSelectedYear();
+    }, (error) => {
+      console.error(error);
+      liveBadge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-500/20 text-rose-200 border border-rose-400/30";
+      liveBadge.textContent = "Ralat Sambungan";
+      showToast("Ralat membaca data Firebase: " + error.message, true);
+    });
+
+    showAllTabsBtn.addEventListener("click", () => {
+      standardFilter.value = "ALL";
+      renderView();
+    });
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      if (!currentData) {
+        showToast("Tiada data untuk dieksport.", true);
+        return;
+      }
+      const blob = new Blob([JSON.stringify(currentData, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `rumusan-skor-${selectedYear}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    standardFilter.addEventListener("change", renderView);
+    scoreFilter.addEventListener("change", renderView);
+    searchInput.addEventListener("input", renderView);
+  </script>
+</body>
+</html>
